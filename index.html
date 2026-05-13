@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pokémon Gen 1 Save Parser</title>
+  <style>
+    /* ================================================================
+       BASE RESET & VARIABLES
+       ================================================================ */
+    :root {
+      --bg-dark: #1a1a2e;
+      --bg-card: #16213e;
+      --bg-card-alt: #0f3460;
+      --accent: #e94560;
+      --accent2: #533483;
+      --text: #eaeaea;
+      --text-muted: #a0a0b0;
+      --text-dim: #6c6c80;
+      --border: #2a2a4a;
+      --success: #4ade80;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --type-normal: #A8A878; --type-fire: #F08030; --type-water: #6890F0;
+      --type-electric: #F8D030; --type-grass: #78C850; --type-ice: #98D8D8;
+      --type-fighting: #C03028; --type-poison: #A040A0; --type-ground: #E0C068;
+      --type-flying: #A890F0; --type-psychic: #F85888; --type-bug: #A8B820;
+      --type-rock: #B8A038; --type-ghost: #705898; --type-dragon: #7038F8;
+      --type-bird: #A8A878;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg-dark);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ================================================================
+       HEADER / FILE INPUT
+       ================================================================ */
+    .header {
+      background: linear-gradient(135deg, var(--bg-card), var(--accent2));
+      padding: 1.5rem 2rem;
+      border-bottom: 2px solid var(--accent);
+      text-align: center;
+    }
+    .header h1 {
+      font-size: 1.8rem;
+      margin-bottom: 0.5rem;
+      background: linear-gradient(90deg, var(--accent), #fbbf24);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .header p { color: var(--text-muted); font-size: 0.9rem; }
+
+    .file-input-area {
+      margin: 1.5rem auto;
+      max-width: 500px;
+      padding: 2rem;
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: var(--bg-card);
+    }
+    .file-input-area:hover, .file-input-area.dragover {
+      border-color: var(--accent);
+      background: rgba(233, 69, 96, 0.1);
+    }
+    .file-input-area input[type="file"] { display: none; }
+    .file-input-area label { cursor: pointer; display: block; }
+
+    /* ================================================================
+       DISPLAY MODE TOGGLE
+       ================================================================ */
+    .mode-toggle {
+      display: flex;
+      justify-content: center;
+      gap: 0.5rem;
+      margin: 1rem 0;
+      flex-wrap: wrap;
+    }
+    .mode-btn {
+      padding: 0.4rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--bg-card);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: all 0.2s;
+    }
+    .mode-btn:hover { border-color: var(--accent); color: var(--text); }
+    .mode-btn.active {
+      background: var(--accent);
+      color: white;
+      border-color: var(--accent);
+    }
+
+    /* ================================================================
+       LAYOUT
+       ================================================================ */
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+    .section {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .section-title {
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 2px solid var(--accent);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .section-title .icon { font-size: 1.4rem; }
+
+    /* ================================================================
+       DATA TABLES
+       ================================================================ */
+    .data-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 0.75rem;
+    }
+    .data-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.5rem 0.75rem;
+      background: rgba(255,255,255,0.03);
+      border-radius: 6px;
+      border-left: 3px solid var(--accent2);
+    }
+    .data-item .label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      margin-right: 0.75rem;
+    }
+    .data-item .value {
+      font-weight: 600;
+      text-align: right;
+      word-break: break-all;
+    }
+    .data-item .offset-tag {
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      font-family: 'Courier New', monospace;
+      margin-left: 0.5rem;
+    }
+
+    /* Hex mode specific styling */
+    .hex-value {
+      font-family: 'Courier New', monospace;
+      font-size: 0.8rem;
+      color: #98D8D8;
+      background: rgba(0,0,0,0.3);
+      padding: 0.15rem 0.4rem;
+      border-radius: 3px;
+    }
+    .text-encoded {
+      font-family: 'Courier New', monospace;
+      color: #F8D030;
+    }
+
+    /* ================================================================
+       POKÉMON CARD
+       ================================================================ */
+    .pokemon-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 1rem;
+    }
+    .pokemon-card {
+      background: var(--bg-card-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      position: relative;
+      transition: transform 0.15s;
+    }
+    .pokemon-card:hover { transform: translateY(-2px); }
+    .pokemon-card.empty {
+      opacity: 0.4;
+      text-align: center;
+      padding: 2rem;
+    }
+    .pokemon-card .slot-id {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.75rem;
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      font-weight: 700;
+    }
+    .pokemon-card .species-name {
+      font-size: 1.1rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+    .type-badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 10px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: white;
+      text-transform: uppercase;
+      margin-right: 0.25rem;
+    }
+    .pokemon-card .stat-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      padding: 0.2rem 0;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .pokemon-card .stat-row:last-child { border-bottom: none; }
+    .pokemon-card .stat-label { color: var(--text-muted); }
+    .pokemon-card .stat-value { font-weight: 600; }
+    .pokemon-card .moves-section { margin-top: 0.5rem; }
+    .pokemon-card .move-item {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      padding: 0.15rem 0;
+    }
+
+    /* ================================================================
+       BOX GRID
+       ================================================================ */
+    .box-container {
+      margin-bottom: 1rem;
+    }
+    .box-title {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+      color: var(--accent);
+    }
+    .box-pokemon-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 0.5rem;
+    }
+    .box-pokemon-grid .pokemon-card {
+      padding: 0.75rem;
+    }
+
+    /* ================================================================
+       ITEM TABLE
+       ================================================================ */
+    .item-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    .item-table th {
+      text-align: left;
+      padding: 0.5rem;
+      background: var(--bg-card-alt);
+      border-bottom: 2px solid var(--accent);
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      text-transform: uppercase;
+    }
+    .item-table td {
+      padding: 0.4rem 0.5rem;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+    }
+    .item-table tr:hover td {
+      background: rgba(255,255,255,0.03);
+    }
+
+    /* ================================================================
+       POKEDEX GRID
+       ================================================================ */
+    .pokedex-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+      gap: 0.3rem;
+    }
+    .pokedex-entry {
+      text-align: center;
+      padding: 0.3rem;
+      border-radius: 6px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      transition: transform 0.1s;
+    }
+    .pokedex-entry:hover { transform: scale(1.1); }
+    .pokedex-entry.caught { background: rgba(74, 222, 128, 0.3); color: #4ade80; }
+    .pokedex-entry.seen { background: rgba(251, 191, 36, 0.2); color: #fbbf24; }
+    .pokedex-entry.unseen { background: rgba(255,255,255,0.05); color: var(--text-dim); }
+    .pokedex-entry .dex-num { font-size: 0.6rem; display: block; }
+
+    /* ================================================================
+       BADGE DISPLAY
+       ================================================================ */
+    .badge-grid {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+    .badge {
+      width: 36px; height: 36px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 2px solid transparent;
+      transition: all 0.2s;
+    }
+    .badge.earned {
+      background: linear-gradient(135deg, #fbbf24, #f59e0b);
+      color: #1a1a2e;
+      border-color: #fbbf24;
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.4);
+    }
+    .badge.not-earned {
+      background: rgba(255,255,255,0.1);
+      color: var(--text-dim);
+      border-color: var(--border);
+    }
+
+    /* ================================================================
+       FLAG LIST
+       ================================================================ */
+    .flag-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem;
+    }
+    .flag-item {
+      font-size: 0.7rem;
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      background: rgba(233, 69, 96, 0.2);
+      color: var(--accent);
+      font-family: monospace;
+    }
+
+    /* ================================================================
+       HALL OF FAME
+       ================================================================ */
+    .hof-record {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .hof-record-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--accent);
+      margin-bottom: 0.5rem;
+    }
+    .hof-team {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .hof-mon {
+      font-size: 0.8rem;
+      padding: 0.25rem 0.5rem;
+      background: rgba(255,255,255,0.05);
+      border-radius: 4px;
+    }
+
+    /* ================================================================
+       MISC
+       ================================================================ */
+    .checksum-valid { color: var(--success); }
+    .checksum-invalid { color: var(--error); }
+    .hidden { display: none !important; }
+    .tab-bar {
+      display: flex;
+      overflow-x: auto;
+      gap: 0.25rem;
+      margin-bottom: 1rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      padding: 0.5rem 1rem;
+      border: 1px solid var(--border);
+      border-radius: 8px 8px 0 0;
+      background: var(--bg-card);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.85rem;
+      white-space: nowrap;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--accent2); }
+    .tab-btn.active {
+      background: var(--accent2);
+      color: white;
+      border-color: var(--accent2);
+    }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .collapsible-header {
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      user-select: none;
+    }
+    .collapsible-header::after {
+      content: "▼";
+      font-size: 0.8rem;
+      transition: transform 0.2s;
+    }
+    .collapsible-header.collapsed::after {
+      transform: rotate(-90deg);
+    }
+    .collapsible-body {
+      overflow: hidden;
+      transition: max-height 0.3s;
+    }
+    .collapsible-body.collapsed {
+      max-height: 0 !important;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--bg-dark); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent2); }
+
+    /* Responsive */
+    @media (max-width: 600px) {
+      .header h1 { font-size: 1.3rem; }
+      .data-grid { grid-template-columns: 1fr; }
+      .pokemon-grid { grid-template-columns: 1fr; }
+      .pokedex-grid { grid-template-columns: repeat(auto-fill, minmax(55px, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================
+       HEADER
+       ============================================================ -->
+  <div class="header">
+    <h1>Pokémon Generation 1 Save Parser</h1>
+    <p>Parse Red, Blue, and Yellow save files (.sav / .srm) — View data in Decoded, Text-Encoded, or Raw Hex modes</p>
+  </div>
+
+  <!-- ============================================================
+       FILE INPUT
+       ============================================================ -->
+  <div class="container">
+    <div class="file-input-area" id="dropZone">
+      <label for="fileInput">
+        <div style="font-size:2rem;margin-bottom:0.5rem;">📂</div>
+        <div style="font-size:1rem;font-weight:600;">Click or drag a Gen 1 save file here</div>
+        <div style="font-size:0.8rem;color:var(--text-muted);margin-top:0.3rem;">Supports .sav and .srm files (32 KiB / 0x8000 bytes)</div>
+      </label>
+      <input type="file" id="fileInput" accept=".sav,.srm">
+    </div>
+
+    <!-- Display Mode Toggle -->
+    <div class="mode-toggle" id="modeToggle" style="display:none;">
+      <button class="mode-btn active" data-mode="decoded">📋 Lookup Table (Decoded)</button>
+      <button class="mode-btn" data-mode="textEncoded">🔤 Text Encoded</button>
+      <button class="mode-btn" data-mode="hex">💻 Raw Hex</button>
+    </div>
+
+    <!-- Results Area -->
+    <div id="results" style="display:none;"></div>
+  </div>
+
+  <!-- ============================================================
+       JAVASCRIPT — UI LOGIC + PARSER INTEGRATION
+       ============================================================ -->
+  <script src="gen1.js"></script>
+  <script>
+    /**
+     * Global state for the current display mode.
+     * "decoded" = human-readable lookup-table values
+     * "textEncoded" = GB character-encoder decoded strings
+     * "hex" = raw hex bytes from the save file
+     */
+    let currentMode = "decoded";
+    let parsedData = null;
+    let activeTab = "fileinfo"; // Track the currently active tab
+
+    // ---- File Input Handling ----
+    const fileInput = document.getElementById("fileInput");
+    const dropZone = document.getElementById("dropZone");
+    const modeToggle = document.getElementById("modeToggle");
+    const resultsDiv = document.getElementById("results");
+
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files.length > 0) loadFile(e.target.files[0]);
+    });
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) loadFile(e.dataTransfer.files[0]);
+    });
+
+    // ---- Mode Toggle ----
+    modeToggle.addEventListener("click", (e) => {
+      if (!e.target.classList.contains("mode-btn")) return;
+      document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+      e.target.classList.add("active");
+      currentMode = e.target.dataset.mode;
+      if (parsedData) {
+        renderResults(parsedData);
+        // Preserve the currently active tab after re-render (use rAF to ensure DOM is painted)
+        requestAnimationFrame(() => activateTab(activeTab));
+      }
+    });
+
+    /**
+     * Activate a specific tab by name and deactivate all others.
+     * @param {string} tabName - The data-tab value to activate
+     */
+    function activateTab(tabName) {
+      activeTab = tabName; // Track the active tab
+      document.querySelectorAll(".tab-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.tab === tabName);
+      });
+      document.querySelectorAll(".tab-content").forEach(c => {
+        c.classList.toggle("active", c.id === "tab-" + tabName);
+      });
+    }
+
+    /**
+     * Load and parse a save file.
+     */
+    function loadFile(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const buffer = e.target.result;
+          const parser = new Gen1Parser(buffer);
+          parsedData = parser.parse();
+          parsedData.fileInfo.fileName = file.name;
+          modeToggle.style.display = "flex";
+          renderResults(parsedData);
+        } catch (err) {
+          resultsDiv.style.display = "block";
+          resultsDiv.innerHTML = `<div class="section"><h3 style="color:var(--error);">Error parsing file: ${err.message}</h3></div>`;
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    /**
+     * Get the value for the current display mode from a data field.
+     * Each parsed field has: decoded, textEncoded (optional), hex, offset
+     */
+    function V(field) {
+      if (!field) return "—";
+      if (currentMode === "hex") return `<span class="hex-value">${field.hex || field.decoded || "—"}</span>`;
+      if (currentMode === "textEncoded") return `<span class="text-encoded">${field.textEncoded || field.decoded || "—"}</span>`;
+      return field.decoded !== undefined ? field.decoded : "—";
+    }
+
+    /**
+     * Show offset tag for a field.
+     */
+    function offsetTag(field) {
+      if (!field || field.offset === undefined) return "";
+      return `<span class="offset-tag">@0x${field.offset.toString(16).toUpperCase()}</span>`;
+    }
+
+    /**
+     * Render all parsed results into the page.
+     */
+    function renderResults(data) {
+      resultsDiv.style.display = "block";
+      let html = "";
+
+      // ---- Tab Bar ----
+      html += `<div class="tab-bar">
+        <button class="tab-btn active" data-tab="fileinfo">File Info</button>
+        <button class="tab-btn" data-tab="trainer">Trainer</button>
+        <button class="tab-btn" data-tab="party">Party</button>
+        <button class="tab-btn" data-tab="boxes">PC Boxes</button>
+        <button class="tab-btn" data-tab="items">Items</button>
+        <button class="tab-btn" data-tab="pokedex">Pokédex</button>
+        <button class="tab-btn" data-tab="hof">Hall of Fame</button>
+        <button class="tab-btn" data-tab="flags">Flags</button>
+      </div>`;
+
+      // ---- Tab: File Info ----
+      html += `<div class="tab-content active" id="tab-fileinfo">`;
+      html += renderSection("File Information", `
+        <div class="data-grid">
+          ${dataItem("File Name", data.fileInfo.fileName)}
+          ${dataItem("File Format", data.fileInfo.fileFormat)}
+          ${dataItem("File Size", data.fileInfo.fileSize + " bytes")}
+        </div>
+      `);
+      html += renderSection("Game Version Detection", `
+        <div class="data-grid">
+          ${dataItem("Detected Version", data.gameVersion.decoded)}
+          ${dataItem("Is Yellow", data.gameVersion.isYellow ? "Yes" : "No")}
+          ${dataItem("Is Japanese", data.gameVersion.isJapanese ? "Yes" : "No")}
+        </div>
+        <div style="margin-top:0.75rem;padding:0.75rem;background:rgba(255,255,255,0.03);border-radius:6px;font-size:0.85rem;">
+          <strong>Detection Reason:</strong> ${data.gameVersion.detectionReason}
+        </div>
+      `);
+      html += renderSection("Save Checksum", `
+        <div class="data-grid">
+          ${dataItem("Computed", "0x" + data.checksum.computed.toString(16).toUpperCase().padStart(2,"0"))}
+          ${dataItem("Stored", "0x" + data.checksum.stored.toString(16).toUpperCase().padStart(2,"0"))}
+          ${dataItem("Valid", `<span class="${data.checksum.valid ? 'checksum-valid' : 'checksum-invalid'}">${data.checksum.valid ? '✓ Valid' : '✗ Invalid'}</span>`)}
+        </div>
+      `);
+      html += `</div>`;
+
+      // ---- Tab: Trainer ----
+      const t = data.trainerInfo;
+      html += `<div class="tab-content" id="tab-trainer">`;
+      html += renderSection("Trainer Information", `
+        <div class="data-grid">
+          ${dataItem("Player Name", V(t.playerName), offsetTag(t.playerName))}
+          ${dataItem("Rival Name", V(t.rivalName), offsetTag(t.rivalName))}
+          ${dataItem("Trainer ID", V(t.playerID), offsetTag(t.playerID))}
+          ${dataItem("Money", V(t.money), offsetTag(t.money))}
+          ${dataItem("Casino Coins", V(t.casinoCoins), offsetTag(t.casinoCoins))}
+          ${dataItem("Play Time", t.playTime.formatted, offsetTag(t.playTime.hours))}
+          ${dataItem("Pikachu Friendship", V(t.pikaFriendship), offsetTag(t.pikaFriendship))}
+          ${dataItem("Options", V(t.options), offsetTag(t.options))}
+          ${dataItem("Text Speed", V(t.options.textSpeed), offsetTag(t.options.textSpeed))}
+          ${dataItem("Battle Animation", V(t.options.battleAnimation), offsetTag(t.options.battleAnimation))}
+          ${dataItem("Battle Style", V(t.options.battleStyle), offsetTag(t.options.battleStyle))}
+        </div>
+      `);
+      // Badges
+      html += renderSection("Badges", `
+        <div class="badge-grid">
+          ${t.badges.badgeNames.map((name, i) => `
+            <div class="badge ${t.badges.decoded[i] ? 'earned' : 'not-earned'}" title="${name}">
+              ${name.charAt(0)}
+            </div>
+          `).join("")}
+        </div>
+        <div style="margin-top:0.5rem;font-size:0.85rem;">
+          ${t.badges.count}/8 badges earned ${offsetTag(t.badges)}
+        </div>
+      `);
+      html += `</div>`;
+
+      // ---- Tab: Party ----
+      html += `<div class="tab-content" id="tab-party">`;
+      html += renderSection(`Party Pokémon (${data.party.count.decoded}/6)`, renderPokemonGrid(data.party.pokemon, true));
+      html += `</div>`;
+
+      // ---- Tab: PC Boxes ----
+      html += `<div class="tab-content" id="tab-boxes">`;
+      html += `<div class="data-grid" style="margin-bottom:1rem;">
+        ${dataItem("Current Box", data.currentBox.decoded + (data.currentBox.initialized ? " (initialized)" : ""), offsetTag(data.currentBox))}
+      </div>`;
+      const maxBoxMon = (parsedData.trainerInfo && parsedData.trainerInfo.boxMonCount) || 20;
+      data.boxes.forEach(box => {
+        const monCount = box.pokemon.filter(p => !p.isEmpty).length;
+        // Only show boxes that have pokemon; start expanded for non-empty boxes
+        const collapsed = monCount === 0;
+        html += renderSection(`Box ${box.boxId + 1} (${monCount}/${maxBoxMon} Pokémon)`, `
+          <div class="box-pokemon-grid">
+            ${renderPokemonCards(box.pokemon, false, box.boxId)}
+          </div>
+        `, collapsed);
+      });
+      html += `</div>`;
+
+      // ---- Tab: Items ----
+      html += `<div class="tab-content" id="tab-items">`;
+      html += renderSection("Bag Items", renderItemList(data.items.bag));
+      html += renderSection("PC Items", renderItemList(data.items.pc));
+      html += `</div>`;
+
+      // ---- Tab: Pokédex ----
+      html += `<div class="tab-content" id="tab-pokedex">`;
+      html += renderSection("Pokédex Summary", `
+        <div class="data-grid">
+          ${dataItem("Caught", data.pokedex.owned.count + "/151")}
+          ${dataItem("Seen", data.pokedex.seen.count + "/151")}
+        </div>
+      `);
+      html += renderSection("Pokédex Details", renderPokedex(data.pokedex));
+      html += `</div>`;
+
+      // ---- Tab: Hall of Fame ----
+      html += `<div class="tab-content" id="tab-hof">`;
+      html += renderSection("Hall of Fame", renderHallOfFame(data.hallOfFame));
+      html += `</div>`;
+
+      // ---- Tab: Flags ----
+      html += `<div class="tab-content" id="tab-flags">`;
+      html += renderSection("Event Flags Summary", `
+        <div class="data-grid">
+          ${dataItem("Total Flag Bits", data.eventFlags.totalFlags)}
+          ${dataItem("Flags Set", `${data.eventFlags.setFlagCount}/${data.eventFlags.totalFlags}`)}
+          ${dataItem("Badges Byte", V(data.eventFlags.badgesByte), offsetTag(data.eventFlags.badgesByte))}
+        </div>
+      `);
+      // Named flags that are SET
+      if (data.eventFlags.namedFlagsSet && data.eventFlags.namedFlagsSet.length > 0) {
+        html += renderSection("Known Event Flags (Set)", `
+          <div class="flag-grid">
+            ${data.eventFlags.namedFlagsSet.map(f => `<span class="flag-item" style="background:rgba(74,222,128,0.2);color:#4ade80;" title="${f.key}">${f.name}</span>`).join("")}
+          </div>
+        `);
+      }
+      // Named flags that are NOT set
+      if (data.eventFlags.namedFlagsNotSet && data.eventFlags.namedFlagsNotSet.length > 0) {
+        html += renderSection("Known Event Flags (Not Set)", `
+          <div class="flag-grid">
+            ${data.eventFlags.namedFlagsNotSet.map(f => `<span class="flag-item" style="background:rgba(255,255,255,0.05);color:var(--text-dim);" title="${f.key}">${f.name}</span>`).join("")}
+          </div>
+        `, true);
+      }
+      // Unnamed set flags (raw byte:bit notation)
+      if (data.eventFlags.unnamedSetFlags && data.eventFlags.unnamedSetFlags.length > 0) {
+        html += renderSection("Other Set Flags (byte:bit)", `
+          <div class="flag-grid">
+            ${data.eventFlags.unnamedSetFlags.map(f => `<span class="flag-item" title="Byte ${f.byteIdx}, Bit ${f.bitIdx}">${f.key}</span>`).join("")}
+          </div>
+        `, true);
+      }
+      // Various flags bytes
+      if (Object.keys(data.eventFlags.variousFlags).length > 0) {
+        html += renderSection("Various Flag Bytes", `
+          <div class="data-grid">
+            ${Object.entries(data.eventFlags.variousFlags).map(([k, v]) => dataItem(k, V(v), offsetTag(v))).join("")}
+          </div>
+        `);
+      }
+      html += `</div>`;
+
+      resultsDiv.innerHTML = html;
+
+      // Attach tab listeners
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+      });
+
+      // Attach collapsible listeners
+      document.querySelectorAll(".collapsible-header").forEach(h => {
+        h.addEventListener("click", () => {
+          h.classList.toggle("collapsed");
+          h.nextElementSibling.classList.toggle("collapsed");
+        });
+      });
+    }
+
+    // ---- Helper: Render a section ----
+    function renderSection(title, content, collapsed = false) {
+      return `<div class="section">
+        <div class="section-title collapsible-header ${collapsed ? 'collapsed' : ''}">${title}</div>
+        <div class="collapsible-body ${collapsed ? 'collapsed' : ''}" style="max-height: ${collapsed ? '0' : '99999px'};">
+          ${content}
+        </div>
+      </div>`;
+    }
+
+    // ---- Helper: Data item row ----
+    function dataItem(label, value, extra = "") {
+      return `<div class="data-item">
+        <span class="label">${label}</span>
+        <span class="value">${value}${extra}</span>
+      </div>`;
+    }
+
+    // ---- Helper: Render Pokémon grid ----
+    function renderPokemonGrid(pokemon, isParty) {
+      return `<div class="pokemon-grid">${renderPokemonCards(pokemon, isParty)}</div>`;
+    }
+
+    // ---- Helper: Render Pokémon cards ----
+    function renderPokemonCards(pokemon, isParty, boxId) {
+      return pokemon.map(mon => {
+        if (mon.isEmpty) {
+          return `<div class="pokemon-card empty">
+            <span class="slot-id">Slot ${mon.slotIndex + 1}${boxId !== undefined ? ` · Box ${boxId + 1}` : ''}</span>
+            Empty
+          </div>`;
+        }
+
+        const typeBg = (type) => `var(--type-${type.toLowerCase()}, #888)`;
+        const typeBadges = mon.types.decoded.map(t =>
+          `<span class="type-badge" style="background:${typeBg(t)}">${t}</span>`
+        ).join(" ");
+
+        let statsHtml = "";
+        if (isParty && mon.stats) {
+          const storedHP = V(mon.stats.maxHP);
+          const calcHP = mon.calcStats ? mon.calcStats.maxHP : null;
+          const hpMatch = calcHP !== null && mon.stats.maxHP.decoded === calcHP;
+          statsHtml = `
+            <div class="stat-row"><span class="stat-label">HP</span><span class="stat-value">${V(mon.currentHP)} / ${storedHP}${calcHP !== null ? (hpMatch ? '' : ` <span style="color:var(--warning);font-size:0.7rem;" title="Calculated stat differs from stored value">(calc: ${calcHP})</span>`) : ''}</span></div>
+            <div class="stat-row"><span class="stat-label">Attack</span><span class="stat-value">${V(mon.stats.attack)}${mon.calcStats && mon.stats.attack.decoded !== mon.calcStats.attack ? ` <span style="color:var(--warning);font-size:0.7rem;">(calc: ${mon.calcStats.attack})</span>` : ''}</span></div>
+            <div class="stat-row"><span class="stat-label">Defense</span><span class="stat-value">${V(mon.stats.defense)}${mon.calcStats && mon.stats.defense.decoded !== mon.calcStats.defense ? ` <span style="color:var(--warning);font-size:0.7rem;">(calc: ${mon.calcStats.defense})</span>` : ''}</span></div>
+            <div class="stat-row"><span class="stat-label">Speed</span><span class="stat-value">${V(mon.stats.speed)}${mon.calcStats && mon.stats.speed.decoded !== mon.calcStats.speed ? ` <span style="color:var(--warning);font-size:0.7rem;">(calc: ${mon.calcStats.speed})</span>` : ''}</span></div>
+            <div class="stat-row"><span class="stat-label">Special</span><span class="stat-value">${V(mon.stats.special)}${mon.calcStats && mon.stats.special.decoded !== mon.calcStats.special ? ` <span style="color:var(--warning);font-size:0.7rem;">(calc: ${mon.calcStats.special})</span>` : ''}</span></div>
+          `;
+        } else {
+          statsHtml = `
+            <div class="stat-row"><span class="stat-label">Current HP</span><span class="stat-value">${V(mon.currentHP)}</span></div>
+          `;
+        }
+
+        return `<div class="pokemon-card">
+          <span class="slot-id">Slot ${mon.slotIndex + 1}${boxId !== undefined ? ` · Box ${boxId + 1}` : ''}</span>
+          <div class="species-name">${V(mon.speciesIndex)} ${typeBadges}</div>
+          <div class="stat-row"><span class="stat-label">Nickname</span><span class="stat-value">${V(mon.nickname)}</span></div>
+          <div class="stat-row"><span class="stat-label">OT</span><span class="stat-value">${V(mon.otName)} (${V(mon.otID)})</span></div>
+          <div class="stat-row"><span class="stat-label">Level</span><span class="stat-value">${isParty ? V(mon.levelActual) : V(mon.levelBox)}</span></div>
+          <div class="stat-row"><span class="stat-label">Status</span><span class="stat-value">${V(mon.status)}</span></div>
+          <div class="stat-row"><span class="stat-label">EXP</span><span class="stat-value">${V(mon.exp)}</span></div>
+          ${statsHtml}
+          <div class="stat-row"><span class="stat-label">Catch Rate</span><span class="stat-value">${V(mon.catchRate)}</span></div>
+          <div class="moves-section">
+            <div style="font-size:0.75rem;color:var(--text-muted);margin-top:0.3rem;margin-bottom:0.2rem;">MOVES</div>
+            ${mon.moves.map(m => {
+              const ppUpsVal = m.ppUps.decoded;
+              const ppStr = m.name.decoded === 'None' ? '' :
+                `PP: ${V(m.pp)}/${V(m.maxPP)}` + (ppUpsVal > 0 ? ` <span style="color:var(--success);font-size:0.65rem;">(+${ppUpsVal} PP Up${ppUpsVal > 1 ? 's' : ''})</span>` : '');
+              return `
+              <div class="move-item">
+                <span>${V(m.name)}</span>
+                <span style="color:var(--text-dim);font-size:0.75rem;">${ppStr}</span>
+              </div>`;
+            }).join("")}
+          </div>
+          <div style="margin-top:0.3rem;font-size:0.7rem;color:var(--text-dim);">
+            IVs: HP=${V(mon.dvs.hp)} ATK=${V(mon.dvs.atk)} DEF=${V(mon.dvs.def)} SPE=${V(mon.dvs.spe)} SPC=${V(mon.dvs.spc)}
+            | HP Type: ${V(mon.hiddenPower)}
+          </div>
+          <div style="font-size:0.65rem;color:var(--text-dim);margin-top:0.15rem;">
+            EVs: HP=${V(mon.evs.hp)} ATK=${V(mon.evs.atk)} DEF=${V(mon.evs.def)} SPE=${V(mon.evs.spe)} SPC=${V(mon.evs.spc)}
+          </div>
+          <div style="font-size:0.6rem;color:var(--text-dim);margin-top:0.15rem;">
+            Data @0x${mon.offset.toString(16).toUpperCase()} | OT @0x${(mon.otName?.offset || 0).toString(16).toUpperCase()} | Nick @0x${(mon.nickname?.offset || 0).toString(16).toUpperCase()}
+          </div>
+        </div>`;
+      }).join("");
+    }
+
+    // ---- Helper: Render item list ----
+    function renderItemList(itemList) {
+      if (!itemList.items || itemList.items.length === 0) {
+        return `<div style="color:var(--text-muted);font-size:0.9rem;">No items</div>`;
+      }
+      return `<table class="item-table">
+        <thead><tr><th>#</th><th>Item</th><th>Quantity</th><th>Offset</th></tr></thead>
+        <tbody>
+          ${itemList.items.map(item => `
+            <tr>
+              <td>${item.slot + 1}</td>
+              <td>${V(item.id)}</td>
+              <td>${V(item.quantity)}</td>
+              <td><span class="hex-value">0x${item.id.offset.toString(16).toUpperCase()}</span></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>`;
+    }
+
+    // ---- Helper: Render Pokédex ----
+    function renderPokedex(pokedex) {
+      const caught = new Set(pokedex.owned.species);
+      const seen = new Set(pokedex.seen.species);
+
+      return `<div class="pokedex-grid">
+        ${Array.from({length: 151}, (_, i) => {
+          const dexNum = i + 1;
+          const name = NATDEX_NAMES[dexNum] || `#${dexNum}`;
+          const isCaught = caught.has(dexNum);
+          const isSeen = seen.has(dexNum);
+          const cls = isCaught ? "caught" : (isSeen ? "seen" : "unseen");
+          const symbol = isCaught ? "●" : (isSeen ? "○" : "·");
+          return `<div class="pokedex-entry ${cls}" title="${name} (#${dexNum})${isCaught ? ' - Caught' : (isSeen ? ' - Seen' : '')}">
+            <span class="dex-num">${dexNum}</span>${symbol}
+          </div>`;
+        }).join("")}
+      </div>
+      <div style="margin-top:0.75rem;font-size:0.8rem;color:var(--text-muted);">
+        <span style="color:#4ade80;">●</span> Caught &nbsp;
+        <span style="color:#fbbf24;">○</span> Seen &nbsp;
+        <span style="color:var(--text-dim);">·</span> Unseen
+      </div>`;
+    }
+
+    // ---- Helper: Render Hall of Fame ----
+    function renderHallOfFame(hof) {
+      if (!hof.records || hof.records.length === 0) {
+        return `<div style="color:var(--text-muted);">No Hall of Fame records found</div>`;
+      }
+      return hof.records.map(record => `
+        <div class="hof-record">
+          <div class="hof-record-title">Record #${record.recordIndex + 1} <span style="font-size:0.7rem;color:var(--text-dim);">@0x${record.offset.toString(16).toUpperCase()}</span></div>
+          <div class="hof-team">
+            ${record.team.map(mon => `
+              <div class="hof-mon">
+                ${V(mon.speciesIndex)} Lv.${V(mon.level)} (${V(mon.name)})
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `).join("");
+    }
+  </script>
+</body>
+</html>
